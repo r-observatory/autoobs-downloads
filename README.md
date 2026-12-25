@@ -6,19 +6,20 @@ Daily per-package download statistics for [autoCRAN](https://build.opensuse.org/
 > **What these numbers mean, and what they do not.**
 >
 > - **Counts are keyed by package name across all of openSUSE, not scoped to autoCRAN.** MirrorCache aggregates downloads by RPM package name over every repository that serves that name. For the long tail of CRAN packages that exist only in autoCRAN (the large majority), the figure is effectively autoCRAN-only. For a package also shipped in the openSUSE distribution or another devel repo (for example a base or recommended R package), the figure is a superset that includes those other repositories. The `autocran_only` column marks which is which: roughly 98% of packages are autoCRAN-only and their counts are exact, while the roughly 2% that are shared are the popular base and recommended packages whose counts are supersets. Use `WHERE autocran_only = 1` when you need exact autoCRAN figures.
-> - **The daily series is built by this pipeline.** MirrorCache does not expose a historical time series, only rolling counters. Each run reads `cnt_1d` (the trailing-day count) and stores it as the count for the UTC day that just ended. The per-day series in `autoobs_downloads_daily` therefore begins on this pipeline's first run. MirrorCache counts a day late and at no fixed hour, so some runs find the day not yet counted; those days are filled at a later run from the 7- and 30-day windows (see [How a missed day is filled](#how-a-missed-day-is-filled)), and `autoobs_days` says which days hold data.
-> - **The summary windows come from MirrorCache directly.** `total_7d`, `total_30d`, and `cnt_total` in `autoobs_downloads_summary` are MirrorCache's own rolling counters as of the latest snapshot, so the summary is meaningful from the first run. `trend` is computed from this pipeline's accumulated daily series and is therefore `NULL` until roughly 60 days of history exist.
-> - **`cnt_total` is not a lifetime count.** It is MirrorCache's retained total: the sum of the rows MirrorCache keeps at the package's newest "total" timestamp. On 2026-09-30 it was 0 for 24,918 of 28,832 packages and often smaller than `total_30d`. Prefer the rolling windows.
+> - **The daily series is built by this pipeline.** MirrorCache does not expose a historical time series, only rolling counters. Each run reads `cnt_1d` (the trailing-day count) and stores it as the count for the UTC day that just ended. The per-day series in `autoobs_downloads_daily` therefore begins with this pipeline, on 2026-06-29. MirrorCache counts a day late and at no fixed hour, so some runs find the day not yet counted; those days are filled at a later run from the 7- and 30-day windows (see [How a missed day is filled](#how-a-missed-day-is-filled)), and `autoobs_days` says which days hold data.
+> - **The summary windows come from MirrorCache directly.** `total_7d`, `total_30d`, and `cnt_total` in `autoobs_downloads_summary` are MirrorCache's own rolling counters as of the latest snapshot, so the summary is meaningful from the first run. `trend` is computed from this pipeline's accumulated daily series.
+> - **`cnt_total` is not a lifetime count.** It is MirrorCache's retained total: the sum of the rows MirrorCache keeps at the package's newest "total" timestamp. On 2026-12-24 it was smaller than `total_30d` for 25,185 of 29,685 packages. Prefer the rolling windows.
+> - **The summary covers only packages that are or were on CRAN or Bioconductor.** Other names in the repository, such as `-devel` and `-debuginfo` subpackages, have rows in `autoobs_downloads_daily` only.
 > - **Counts include mirror and bot traffic.** Downloads are redirect events at the openSUSE download host and include mirrors, CI systems, containers, and crawlers. Treat the figures as relative popularity and trend signals, not as distinct human installs.
 > - **Not comparable to `cran-downloads`, `r2u-downloads`, or `bioconductor-downloads`.** Different platforms, populations, and counting methods. Do not compare magnitudes across datasets.
 
 ## Data Access
 
-All shards live as assets on the [`current` release](https://github.com/r-observatory/autoobs-downloads/releases/tag/current). Each daily run uploads only the shards that changed; the rest remain unchanged.
+All shards live as assets on the [`current` release](https://github.com/r-observatory/autoobs-downloads/releases/tag/current). Each daily run uploads only the shards that changed; the rest remain unchanged. The files are plain SQLite databases, not compressed.
 
 ### Recent data (last 400 days)
 
-For most use cases this is the only file you need. It holds the rolling 400-day window of `autoobs_downloads_daily` plus the full `autoobs_downloads_summary` table.
+For most use cases this is the only file you need, about 125 MB. It holds the rolling 400-day window of `autoobs_downloads_daily`, the full `autoobs_downloads_summary` table, and the pipeline's `autoobs_days`, `autoobs_runs` and `autoobs_packages`.
 
 ```bash
 gh release download current \
@@ -27,6 +28,7 @@ gh release download current \
 ```
 
 ```r
+options(timeout = 600)  # the default of 60 seconds can be too short
 url <- "https://github.com/r-observatory/autoobs-downloads/releases/download/current/autoobs-downloads-recent.db"
 download.file(url, "autoobs-downloads-recent.db", mode = "wb")
 
@@ -67,7 +69,7 @@ con.close()
 
 ### Per-year archives
 
-Each calendar year of the daily series has its own shard (history begins the year this pipeline launched):
+Each calendar year of the daily series has its own shard (history begins on 2026-06-29):
 
 ```bash
 gh release download current \
@@ -80,7 +82,7 @@ gh release download current \
 ```bash
 gh release download current \
   --repo r-observatory/autoobs-downloads \
-  --pattern "autoobs-downloads-*.db"
+  --pattern "autoobs-downloads-20*.db"
 ```
 
 ### Summary only
@@ -135,7 +137,7 @@ SELECT package, total_30d, total_7d, avg_daily_30d, rank_30d
  LIMIT 50;
 ```
 
-### Fastest-growing packages (once trend is populated)
+### Fastest-growing packages
 
 ```sql
 SELECT package, total_30d, trend
@@ -154,6 +156,10 @@ SELECT package, total_30d, rank_30d
  ORDER BY total_30d DESC
  LIMIT 50;
 ```
+
+## Updates
+
+The pipeline runs daily at 04:00 UTC. MirrorCache counts late, so the newest day in the daily series is often several days back, and days before it can still be missing. `summary.latest_date` in the [manifest](#manifest) is the newest day, and `autoobs_days` lists the days that hold data.
 
 ## Schema
 
@@ -175,14 +181,17 @@ Per-package standing, rebuilt each run. The window counts are MirrorCache's own 
 |---|---|---|
 | `package` | TEXT | RPM package name (PK) |
 | `package_lower` | TEXT | Lowercased helper column for case-insensitive joins |
+| `origin` | TEXT | `cran` or `bioc` |
+| `canonical_name` | TEXT | The package's name on CRAN or Bioconductor, e.g. `Rcpp` |
+| `identity_state` | TEXT | `live` while the package is on CRAN or Bioconductor, `archived` once it has left |
 | `id` | INTEGER | MirrorCache numeric package id |
-| `total_1d` | INTEGER | MirrorCache `cnt_1d`, the count for the day before the snapshot; `NULL` when MirrorCache had not counted that day yet |
+| `total_1d` | INTEGER | MirrorCache `cnt_1d`, the count for the day before the snapshot; `NULL` when MirrorCache had not counted that day yet, which is most days |
 | `total_7d` | INTEGER | MirrorCache `cnt_7d`, rolling 7-day downloads |
 | `total_30d` | INTEGER | MirrorCache `cnt_30d`, rolling 30-day downloads |
-| `cnt_total` | INTEGER | MirrorCache `cnt_total`, its retained total. Not a lifetime count: 0 for most packages |
+| `cnt_total` | INTEGER | MirrorCache `cnt_total`, its retained total. Not a lifetime count, and often smaller than `total_30d` |
 | `avg_daily_30d` | REAL | `total_30d` divided by 30 |
 | `rank_30d` | INTEGER | Rank by `total_30d` |
-| `trend` | REAL | Percent change: last 30 days vs prior 30 of the local daily series; `NULL` until enough history |
+| `trend` | REAL | Percent change: last 30 days vs prior 30 of the local daily series; `NULL` when the prior window is empty |
 | `autocran_only` | INTEGER | `1` if every openSUSE location of this name is under autoCRAN (count is exact); `0` if also served elsewhere (count is a superset); `NULL` if not yet classified |
 | `first_seen` | TEXT | Oldest day MirrorCache still keeps for the package (`YYYY-MM-DD`). This is MirrorCache's retention edge, not the day it began counting the package |
 | `last_snapshot` | TEXT | UTC date of the run that produced this row |
@@ -269,7 +278,7 @@ A rerun on the same day replaces the attributed day only for packages that retur
 
 ## Rebuilding days from dated releases
 
-Before the counters were kept, each daily `r-observatory/data` release still held that day's summary counters. The full history asset in `r-observatory/data` (tag `history`, `history-YYYY-MM-DD.db.zst`, decompressed to `history.db`) keeps them as the series `autoobs_summary`, and `scripts/import_release_snapshots.R` rebuilds one run per autoobs snapshot date from it:
+Before the counters were kept, each daily `r-observatory/data` release still held that day's summary counters. The full history database that the code in `r-observatory/data` builds from those releases (`history.db`, not published yet as of December 2026) keeps them as the series `autoobs_summary`, and `scripts/import_release_snapshots.R` rebuilds one run per autoobs snapshot date from it:
 
 ```bash
 Rscript scripts/import_release_snapshots.R history.db autoobs-downloads-recent.db out/ autoobs-counters-recent.db
