@@ -269,7 +269,10 @@ run_update <- function(io, out_dir, force_full = FALSE,
   if (isTRUE(force_full)) {
     for (nm in names(prev_shards)) {
       if (grepl("^autoobs-downloads-[0-9]{4}\\.db$", nm)) {
-        io$release_download(nm, out_dir)
+        st <- io$release_download(nm, out_dir)
+        if (!identical(as.integer(st), 0L) || !file.exists(file.path(out_dir, nm)))
+          stop(nm, " is on the release but could not be downloaded; ",
+               "stopping before it is replaced by a file that lacks its days")
         load_daily(file.path(out_dir, nm))
       }
     }
@@ -517,16 +520,22 @@ mc_multi <- function(urls, pool_size = FETCH_POOL, chunk = 1000L) {
   out
 }
 
-# Whether the `current` release exists. gh exits 1 both when it is missing and
-# when it cannot answer (network, token, API error), and only the first prints
-# "release not found". A run that took the second for it would start over and
-# publish over the history, so any other failure is asked again and then stops
-# the run. `view` makes the call and returns list(status, output).
-gh_release_exists <- function(view, tries = 3L, wait = 3) {
+# Whether the `current` release exists. A run that took a failed request for "no
+# release" would start over and publish over the history. gh is no help there: it
+# prints "release not found" also when only its first request failed. So the HTTP
+# status decides: 200 is yes, and 404 is no unless gh knows the release as a
+# draft. Anything else is asked again and then stops the run. `gh` takes the
+# arguments and returns list(status, output).
+gh_release_exists <- function(gh, repo = PUBLISH_REPO, tries = 3L, wait = 3) {
   for (i in seq_len(tries)) {
-    r <- view()
-    if (identical(r$status, 0L)) return(TRUE)
-    if (any(grepl("release not found", r$output, fixed = TRUE))) return(FALSE)
+    r <- gh(c("api", "-i", sprintf("repos/%s/releases/tags/current", repo)))
+    code <- regmatches(r$output, regexpr("(?<=^HTTP/\\d\\.\\d )\\d{3}", r$output, perl = TRUE))
+    if (identical(code, "200")) return(TRUE)
+    if (identical(code, "404")) {
+      v <- gh(c("release", "view", "current", "--repo", repo))
+      if (identical(v$status, 0L)) return(TRUE)
+      if (any(grepl("release not found", v$output, fixed = TRUE))) return(FALSE)
+    }
     if (i < tries) Sys.sleep(wait * i)
   }
   stop("could not tell whether the current release exists: gh exited ", r$status, ": ",
@@ -540,10 +549,8 @@ default_io <- function() {
     stringsAsFactors = FALSE)
 
   list(
-    release_exists = function() gh_release_exists(function() {
-      out <- suppressWarnings(system2("gh",
-        c("release", "view", "current", "--repo", PUBLISH_REPO),
-        stdout = TRUE, stderr = TRUE))
+    release_exists = function() gh_release_exists(function(args) {
+      out <- suppressWarnings(system2("gh", args, stdout = TRUE, stderr = TRUE))
       list(status = as.integer(attr(out, "status") %||% 0L), output = as.character(out))
     }),
     release_download = function(pattern, dir) {
