@@ -110,9 +110,13 @@ jobs:
         run: |
           mkdir -p out
           Rscript scripts/update.R out/
+      # scripts/publish.R uploads each file under a temporary name, checks it, and
+      # only then deletes the old one, so a failed call never leaves the release
+      # without a file the next run starts from.
       - name: Publish changed shards to "current" release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           if ! gh release view current >/dev/null 2>&1; then
@@ -123,22 +127,22 @@ jobs:
               --notes-file out/release_notes.md \
               --latest
           fi
-          # Counters first, so a failed upload leaves the prior manifest in place.
+          # Counters first and the manifest last, so a failed upload leaves the
+          # prior manifest in place.
+          FILES=()
           if [ "$(jq -r '.counters.published // false' out/manifest.json)" = "true" ]; then
-            COUNTERS_ASSET=$(jq -r '.counters.asset' out/manifest.json)
-            echo "Uploading $COUNTERS_ASSET..."
-            gh release upload current "out/$COUNTERS_ASSET" --clobber
+            FILES+=("$(jq -r '.counters.asset' out/manifest.json)")
           fi
           CHANGED=$(jq -r '.changed_shards[]' out/manifest.json)
           for asset in $CHANGED; do
             if [ -f "out/$asset" ]; then
-              echo "Uploading $asset..."
-              gh release upload current "out/$asset" --clobber
+              FILES+=("$asset")
             else
               echo "WARNING: $asset listed in manifest but not present on disk"
             fi
           done
-          gh release upload current out/manifest.json --clobber
+          FILES+=(manifest.json)
+          Rscript scripts/publish.R out current "${FILES[@]}"
           gh release edit current --notes-file out/release_notes.md
       - name: Update last run timestamp
         continue-on-error: true
