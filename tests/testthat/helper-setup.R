@@ -9,6 +9,12 @@ source(file.path(.ao_root, "scripts", "helpers.R"))
 .ao_update <- file.path(.ao_root, "scripts", "update.R")
 if (file.exists(.ao_update)) source(.ao_update)
 
+# The descriptions the scripts write unless a test names others, so that a fault
+# in the real dictionary.csv cannot reach these tests.
+assign("DICTIONARY_CSV", tempfile(fileext = ".csv"), envir = globalenv())
+writeLines(c('"table_name","column_name","description","unit","null_means","source"',
+             '"autoobs_downloads_summary","","One row per package.","","",""'), DICTIONARY_CSV)
+
 fixture_path <- function(...) {
   file.path(.ao_root, "tests", "testthat", "fixtures", ...)
 }
