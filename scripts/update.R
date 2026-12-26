@@ -34,6 +34,10 @@ if (!exists("parse_primary_names", mode = "function")) {
   source(file.path(.script_dir, "config.R"))
   source(file.path(.script_dir, "helpers.R"))
 }
+if (!exists("read_dictionary", mode = "function")) source(file.path(.script_dir, "dictionary.R"))
+
+# What each published table and column means.
+DICTIONARY_CSV <- file.path(.script_dir, "..", "dictionary.csv")
 
 iso <- function(t) format(t, "%Y-%m-%dT%H:%M:%SZ", tz = "UTC")
 
@@ -114,7 +118,7 @@ read_import <- function(io, out_dir) {
 
 run_update <- function(io, out_dir, force_full = FALSE,
                        cran_floor = CRAN_NAMES_FLOOR, bioc_floor = BIOC_NAMES_FLOOR,
-                       refill = FALSE) {
+                       refill = FALSE, dictionary = DICTIONARY_CSV) {
   dir.create(out_dir, showWarnings = FALSE, recursive = TRUE)
   manifest_path <- file.path(out_dir, "manifest.json")
   recent_path   <- file.path(out_dir, "autoobs-downloads-recent.db")
@@ -432,6 +436,9 @@ run_update <- function(io, out_dir, force_full = FALSE,
   write_runs(summary_out, runs_all)
   changed_shards <- c(changed_shards, "autoobs-downloads-recent.db", "autoobs-downloads-summary.db")
   shard_updates[["autoobs-downloads-recent.db"]] <- coverage(r_rows)
+  # What each table and column means, in every file this run uploads.
+  describe_files(file.path(out_dir, c(changed_shards, if (!is.null(cst)) COUNTERS_ASSET)),
+                 dictionary)
 
   out <- list(
     tag            = sprintf("v%s", format(now, "%Y%m%d-%H%M%S", tz = "UTC")),

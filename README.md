@@ -193,7 +193,7 @@ Per-package standing, rebuilt each run. The window counts are MirrorCache's own 
 | `rank_30d` | INTEGER | Rank by `total_30d` |
 | `trend` | REAL | Percent change: last 30 days vs prior 30 of the local daily series; `NULL` when the prior window is empty |
 | `autocran_only` | INTEGER | `1` if every openSUSE location of this name is under autoCRAN (count is exact); `0` if also served elsewhere (count is a superset); `NULL` if not yet classified |
-| `first_seen` | TEXT | Oldest day MirrorCache still keeps for the package (`YYYY-MM-DD`). This is MirrorCache's retention edge, not the day it began counting the package |
+| `first_seen` | TEXT | Oldest day for which MirrorCache has counts of the package (`YYYY-MM-DD`), never before 2026-07-31. For packages with that day it does not say when they were first built or downloaded |
 | `last_snapshot` | TEXT | UTC date of the run that produced this row |
 
 ### `autoobs_packages`
@@ -258,6 +258,10 @@ In `autoobs-counters-recent.db`. One row per run and package, for runs in the la
 | `run_id` | INTEGER | `autoobs_runs.run_id` (PK part 1) |
 | `package` | TEXT | RPM package name, as in `autoobs_downloads_daily` (PK part 2) |
 | `cnt_today`, `cnt_1d`, `cnt_7d`, `cnt_30d`, `cnt_total` | INTEGER | MirrorCache's counters as that run read them |
+
+### `data_dictionary`
+
+What each table and column means. In every file an ok run writes.
 
 ## How it works
 
