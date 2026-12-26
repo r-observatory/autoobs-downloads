@@ -73,6 +73,12 @@ test_that("counters an earlier run left under their temporary name are not start
   left <- .old
   names(left)[1] <- "incoming-autoobs-counters-recent.db.part"
   gh <- local_fake_gh(left)
+  expect_identical(run_step("Finish what an earlier run left undone", local_checkout())$status, 0L)
+  expect_setequal(gh$names(), names(.old))
+  expect_equal(gh$text(COUNTERS_ASSET), "old counters")
+
+  # Without that step the publish stops before it changes anything.
+  gh <- local_fake_gh(left)
   r <- run_step(.publish_step, local_checkout(.new_out()))
   expect_gt(r$status, 0L)
   expect_setequal(gh$names(), names(left))
