@@ -1071,3 +1071,18 @@ test_that("a second refill from a newer import keeps out what the first one left
   expect_equal(r$res$manifest$counters$import$packages, 2L)
   expect_equal(r$res$manifest$counters$import$left_out, 0L)
 })
+
+test_that("a forced rebuild reads every year file, and stops when one does not download", {
+  tmp <- withr::local_tempdir()
+  pub <- file.path(tmp, "pub"); dir.create(pub)
+  run <- function(out, now, ...) run_update(
+    fake_io(pub, "R-Rcpp", c("R-Rcpp" = 100L), stats_row(100, 10, 70, 300, 1000),
+            as.POSIXct(now, tz = "UTC")), file.path(tmp, out), cran_floor = 1L, bioc_floor = 0L, ...)
+  run("out1", "2026-06-10 05:30:00")
+  publish(file.path(tmp, "out1"), pub)
+  expect_true("autoobs-downloads-2026.db" %in%
+                run("out2", "2026-06-11 05:30:00", force_full = TRUE)$changed_shards)
+  unlink(file.path(pub, "autoobs-downloads-2026.db"))
+  expect_error(run("out3", "2026-06-11 05:30:00", force_full = TRUE),
+               "autoobs-downloads-2026.db is on the release but could not be downloaded")
+})
