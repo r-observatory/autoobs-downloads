@@ -127,7 +127,7 @@ run_update <- function(io, out_dir, force_full = FALSE,
     mcode <- io$release_download("manifest.json", out_dir)
     rcode <- io$release_download("autoobs-downloads-recent.db", out_dir)
     # A release exists, so the prior history and id cache must be loaded before we
-    # rebuild and clobber-upload. If either download fails, abort rather than
+    # rebuild and replace the files. If either download fails, abort rather than
     # silently treat this as a cold start and overwrite the accumulated series.
     if (!identical(as.integer(mcode), 0L) || !file.exists(manifest_path) ||
         !identical(as.integer(rcode), 0L) || !file.exists(recent_path)) {
