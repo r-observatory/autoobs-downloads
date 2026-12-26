@@ -58,7 +58,7 @@ test_that("the first run makes the release and fills it", {
 })
 
 test_that("an upload that fails takes nothing off the release and fails the job", {
-  gh <- local_fake_gh(.old, fail = "upload-incoming-autoobs-downloads-recent.db.part")
+  gh <- local_fake_gh(.old, fail = "upload-autoobs-downloads-recent.db")
   r <- run_step(.publish_step, local_checkout(.new_out()))
   expect_gt(r$status, 0L)
   expect_setequal(gh$names(), names(.old))
@@ -71,7 +71,7 @@ test_that("an upload that fails takes nothing off the release and fails the job"
 # run may have stopped between deleting that and renaming its own.
 test_that("counters an earlier run left under their temporary name are not started over", {
   left <- .old
-  names(left)[1] <- "incoming-autoobs-counters-recent.db.part"
+  names(left)[1] <- names(leftover(COUNTERS_ASSET, left[[1]]))
   gh <- local_fake_gh(left)
   expect_identical(run_step("Finish what an earlier run left undone", local_checkout())$status, 0L)
   expect_setequal(gh$names(), names(.old))
